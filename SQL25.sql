@@ -1873,6 +1873,25 @@ delete from Employee where id = 7
 --kasutada update juures viewd nimega vEmployeeDetails
 --nimi on tal Johny ja osakonnanimi IT ning Id on tal 1
 
+update vEmployeeDetails
+set name = 'Johny',
+Departmentname  = 'IT',
+where id = 1
+--ei saa uuendada andmeid kuna mitu tabelit on sellest mõjutatud
+update vEmployeeDetails
+set DepartmentName = 'IT'
+where Id = 1
+
+select * from vEmployeeDetails
+
+--nüüd kasutame view-d trigeri sees
+create trigger tr_vEmployeeDetails_insteadofUpdate 
+on vEmployeedetails 
+instead of update 
+as begin 
+
+
+
 
 
 
