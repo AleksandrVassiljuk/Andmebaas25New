@@ -1891,10 +1891,332 @@ instead of update
 as begin 
 
 
+-- rida 2429
+-- tund 11
+-- 19.05.26
+
+--- rohkete andmetega testimise tabel
+declare @id int 
+set @id = 1
+while (@id <= 30000000)
+begin
+     INSERT INTO Product VALUES ('Product ' + CAST(@Id AS NVARCHAR(20)), 'Description for product ' + CAST(@Id AS NVARCHAR(20)))
+print @id
+SET @Id = @Id + 1
+END
+
+declare @randomProductId int 
+declare @RandomUnitPrice int
+declare @RandomQuantitySold int 
+
+-- ProductId
+declare @LowerLimitForProductId int 
+declare @UpperlimitforProductid int 
+
+-- unitprice
+declare @LowerLimitForUnitPrice int 
+declare @UpperLimitForUnitPrice int 
+
+--quantitysold 
+DECLARE @LowerLimitForQuantitySold INT
+DECLARE @UpperLimitForQuantitySold INT
+
+set @LowerLimitForProductId = 1
+set @UpperlimitforProductid = 3000
+
+set @LowerLimitForUnitPrice = 1
+set @UpperLimitForUnitPrice = 3000
+
+SET @LowerLimitForQuantitySold = 1
+SET @UpperLimitForQuantitySold = 100
+
+DECLARE @Counter INT
+SET @Counter = 1
+
+while(@Counter <= 3000000)
+begin
+      
+	  set @RandomProductId = round(((@UpperLimitForProductId - @LowerLimitForProductId) * rand() + @LowerLimitForProductId), 0)
+
+      set @RandomUnitPrice = round(((@UpperLimitForUnitPrice - @LowerLimitForUnitPrice) * rand() + @LowerLimitForUnitPrice), 0)
+
+      set @RandomQuantitySold = round(((@UpperLimitForQuantitySold - @LowerLimitForQuantitySold) * rand() + @LowerLimitForQuantitySold), 0)
+
+	  insert into ProductSales
+values(@RandomProductId, @RandomUnitPrice, @RandomQuantitySold)
+
+    print @Counter
+    set @Counter = @Counter + 1
+end
+
+select * from Product
+select * from ProductSales
+
+-- võrdleme subquerit ja joini jõudlust
+select Id, Name , Description
+from Product
+where Id in
+(
+select Product.Id from ProductSales
+)
+-- 3miljonit rida 13 sekundiga
+
+-- teeme cache puhtaks, et uut päringut ei oleks kuskile vahemällu salvestatud
+checkpoint;
+go
+dbcc DropCleanBuffers; --puhastab päringu cache-i
+go
+dbcc FreeProcCache; --puhastab protseduuride cache-i
+go
+-- teha sama tabeliga, aga JOIN-iga
+select distinct p.Id, p.Name, p.Description
+from Product p
+join ProductSales ps on p.Id = ps.ProductId
+-- 900 tuh rida 5 sekundiga
+
+select Id, Name, Description
+from Product
+where not exists
+(
+select * from ProductSales where ProductId = Product.Id
+)
+
+--- sain 2997000 rida 15sekundiga
+
+-- kasutame join-i
+-- left join ja where ProductSales.ProductId is null
+
+select p.Id, p.Name, p.Description
+from Product p
+left join ProductSales ps on p.Id = ps.ProductId
+where ps.ProductId is null
+--15sec
+---CURSOR
+
+--- relatsiooniliste DB-de haldussüsteemid saavad väga hästi hakkama
+--- SETS-ga. SETS lubab mitut päringut kombineerida üheks tulemuseks.
+--- Sinna alla käivad UNION, INTERSECT ja EXCEPT.
+
+-- Cursorid jagunevad omakorda neljaks:
+-- 1. Forward-Only e edasi-ainult
+-- 2. Static e staatilised
+-- 3. Keyset e võtmele seadistatud
+-- 4. Dynamic e dünaamiline
+--- näide
+declare @ProductId int
+-- deklareerime cursori
+declare ProductIdCursusr cursor for
+select ProductId from ProductSales
+-- open avaldusega täidab select avaldust
+-- ja sisestab tulemuse
+open ProductIdCursor
+
+fetch next from ProductIdCursor into @ProductId
+--- kui tulemuses on veel ridu, siis @@FETCH_STATUS on 0
+while(@@FETCH_STATUS = 0)
+begin
+    declare @ProductName nvarchar(50)
+    select @ProductName = Name from Product where Id ? @productid 
+if (@ProductName = 'Product - 999')
+begin
+    update ProductSales set UnitPrice = 55 where ProductId = @ProductId
+end	
+	if (@ProductName = 'Product - 888')
+begin
+    update ProductSales set UnitPrice = 55 where ProductId = @ProductId
+end
+
+else if(@ProductName = 'product - 777')
+begin
+     update ProductSales set UnitPrice = 55 where ProductId = @ProductId
+end
+    fetch next from ProductIdCursor into @ProductId
+end
+--vabastab rea seadistuse e suleb cursori
+close ProductIdCursor
+-- vabast ressursid, mis on seotud cursoriga 
+deallocate ProductIdCursor
+---- p'ring lõppes
+
+select * from ProductSales
+
+--vaatame, kas read on uuendatud
+--kasutage join, where
+select ps.ProductId, p.Name, ps.UnitPrice
+from ProductSales ps
+join Product p on ps.ProductId = p.Id
+where p.Name in ('Product - 999', 'Product - 888', 'product - 777');
+
+-- sama tulemusega päring, mis enne, aga kasutame Cursorit
+-- tuleb kasutada case ja lihtsalt join-i
+
+UPDATE ps
+SET ps.UnitPrice = CASE 
+    WHEN p.Name = 'Product - 999' THEN 55
+    WHEN p.Name = 'Product - 888' THEN 55
+    WHEN p.Name = 'product - 777' THEN 55
+    ELSE ps.UnitPrice
+END
+FROM ProductSales ps
+JOIN Product p ON ps.ProductId = p.Id
+WHERE p.Name IN ('Product - 999', 'Product - 888', 'product - 777');
+
+--tabelite info
+--nimekiri tabelitest
+select * from sysobjects where xtype = 'S'
+
+select * from sys.tables
+
+-- kui soovid erinevaid objektitüüpe vaadata, siis kasuta XTYPE süntaksit
+select distinct XTYPE from sysobjects
+
+-- IT - internal table
+-- P - stored procedure
+-- PK - primary key constraint
+-- S - system table
+-- SQ - service queue
+-- U - user table
+-- V - view
+
+--- annab teada, kas sellise nimega tabel on juba olemas
+if not exists (select * from INFORMATION_SCHEMA.TABLES where TABLE_NAME = 'Employee')
+begin 
+ create table employee
+Id int primary key,
+Name nvarchar(30),
+ManagerId int
+)
+    print 'Table created'
+end
+else
+begin
+    print 'Table Employee already exists'
+end
+
+-- saab kasutada ka sisseehitatud funktsiooni: object_id()
+if OBJECT_ID('Employee') is null
+begin
+    print 'Table created'
+end
+else
+begin
+    print 'Table already exists'
+end
+
+--tahame employee nimega tabeli ära kustutada ja siis uuesti luua 
+--kasutame object_id-d 
+--tahame employee nimega tabeli ära kustutada ja siis uuesti luua 
+--kasutame object_id-d
+if OBJECT_ID('Employee', 'U') is not null
+begin
+    drop table Employee
+    print 'Vana tabel Employee kustutati.'
+end
+
+create table Employee (
+    Id int primary key,
+    Name nvarchar(30),
+    ManagerId int
+)
+end
+else
+begin
+    print 'table not found'
+end
+
+--- kui teha uuesti käivitatavaks veeru kontrollimist ja loomist
+if not exists(select * from INFORMATION_SCHEMA.COLUMNS where
+COLUMN_NAME = 'Email' and TABLE_NAME = 'Employee' and TABLE_SCHEMA = 'dbo')
+begin
+    alter table Employee
+    add Email nvarchar(50)
+end
+else
+begin
+    print 'column already exists'
+end
+
+--kontrollime, kas mingi nimega veerg on olemas???
+-- kasutame COL_LENGTH
+if COL_LENGTH('dbo.Employee', 'Email') is not null
+begin
+    alter table Employee
+    drop column Email;
+    print 'Veerg Email edukalt kustutatud.';
+end
+else
+begin
+    print 'Kustutamine ebaõnnestus: veerg Email puudub tabelist.';
+end
+
+--merge 
+--- tutvustati aastal 2008, mis lubab teha sisestamist, uuendamist ja kustutamist
+--- ei pea kasutama mitut käsku
+
+-- merge puhul peab alati olema vähemalt kaks tabelit:
+-- 1. algallika tabel e source table
+-- 2. sihtmärk tabel e target table
+
+-- ühendab sihttabeli lähtetabeliga ja kasutab mõlemas tabelis ühist veergu
+-- koodinäide:
+merge [TARGET] as T
+using [SOURCE] as S
+    on [JOIN_CONDITIONS]
+when matched then
+    [UPDATE_STATEMENT]
+when not matched by target then
+    [INSERT_STATEMENT]
+when not matched by source then
+    [DELETE_STATEMENT]
+
+create table StudentSource
+(
+Id int primary key,
+Name nvarchar(20)
+)
+go
+insert into StudentSource values(1, 'Mike')
+insert into StudentSource values(2, 'Sara')
+go
+
+create table StudentTarget
+(
+Id int primary key,
+Name nvarchar(20)
+)
+go
+insert into StudentTarget values(1, 'Mike M')
+insert into StudentTarget values(2, 'John')
+
+select * from StudentTarget
+select * from StudentSource
+
+-- 1. kui leitakse klappiv rida, siis StudentTarget tabel on uuendatud
+-- 2. kui read on StudentSource tabelis olemas, aga neid ei ole StudentTarget-s,
+-- siis puuduolevad read sisestatakse
+-- 3. kui read on olemas StudentTarget-s, aga mitte StudentSource-s, siis StudentTarget
+-- tabelis read kustutatakse ära
+-- vaja teha merge
+
+MERGE StudentTarget AS T
+USING StudentSource AS S
+ON T.Id = S.Id
+WHEN MATCHED THEN
+    UPDATE SET T.Name = S.Name
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (Id, Name)
+    VALUES (S.Id, S.Name)
+WHEN NOT MATCHED BY SOURCE THEN
+    DELETE;
 
 
+	--- transaction-d
 
+-- mis see on?
+-- on rühm käske, mis muudavad DB-s salvestatuid andmeid. Tehingut käsitletakse
+-- ühe tööüksusena. Kas kõik käsud õnnestuvad või mitte. Kui üks tehing sellest ebaõnnestub
+-- siis kõik juba muudetud andmed muudetakse tagasi
 
-
-
-
+-- rida 2823
+-- tund
+--
